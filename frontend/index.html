@@ -1,0 +1,2247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InventaPro Live — Toma de Inventario Físico</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+  <style id="printScopeStyles">
+    #printPreviewArea { display: none; }
+    @media print {
+      body > *:not(#printPreviewArea) { display: none !important; }
+      #printPreviewArea {
+        display: block !important;
+        padding: 16px;
+        color: #0f172a;
+        background: #ffffff;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      #printPreviewArea table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+      }
+      #printPreviewArea th, #printPreviewArea td {
+        border: 1px solid #cbd5e1;
+        padding: 5px 7px;
+        text-align: left;
+      }
+      #printPreviewArea th {
+        background: #f1f5f9;
+        font-weight: 700;
+      }
+    }
+  </style>
+
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+  <!-- PANTALLA LOGIN / CONFIGURACIÓN INICIAL -->
+  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-6">
+      <div class="mb-5">
+        <span class="inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+          InventaPro Live · PostgreSQL
+        </span>
+        <h1 id="authTitle" class="text-2xl font-bold text-slate-900 mt-2">Iniciar sesión</h1>
+        <p id="authSubtitle" class="text-sm text-slate-500 mt-1">
+          Ingresa con tu usuario asignado para realizar el conteo físico.
+        </p>
+      </div>
+
+      <div id="authError" class="hidden mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"></div>
+
+      <form id="authForm" class="space-y-4">
+        <div id="fullNameGroup" class="hidden">
+          <label class="block text-sm font-medium text-slate-700 mb-1">Nombre completo (Administrador)</label>
+          <input id="authFullName" type="text" placeholder="Ej. Carlos Méndez"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Usuario</label>
+          <input id="authUsername" type="text" required autocomplete="username" placeholder="Ej. admin o contador1"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Contraseña</label>
+          <input id="authPassword" type="password" required autocomplete="current-password" placeholder="Mínimo 6 caracteres"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <button id="authSubmitBtn" type="submit"
+          class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-lg text-sm transition cursor-pointer">
+          Entrar al sistema
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="appScreen" class="hidden min-h-screen flex flex-col">
+    <!-- Barra superior -->
+    <header class="bg-slate-900 text-white px-4 py-3 shadow">
+      <div class="max-w-[1650px] mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-lg tracking-tight">InventaPro Live</span>
+            <span id="roleBadge" class="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30"></span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Usuario activo: <strong id="currentUserLabel" class="text-slate-200"></strong>
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnOpenUsers" type="button"
+            class="hidden bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold px-3 py-2 sm:py-1.5 rounded-lg text-xs transition cursor-pointer">
+            Usuarios
+          </button>
+          <button id="btnDownloadTemplate" type="button"
+            class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            Plantilla Excel
+          </button>
+          <label class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            Cargar Excel
+            <input id="excelInput" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+          </label>
+          <button id="btnExportCounts" type="button"
+            class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            Exportar Conteos
+          </button>
+          <button id="btnPrintCounts" type="button" class="bg-sky-600 hover:bg-sky-700 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">Imprimir Conteos</button>
+          <button id="btnLogout" type="button"
+            class="bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            Salir
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Notificaciones -->
+    <div class="max-w-[1650px] w-full mx-auto px-4 pt-4">
+      <div id="toastBox" class="hidden p-3 rounded-lg text-sm font-medium border"></div>
+    </div>
+
+    <!-- Contenido -->
+    <main class="max-w-[1650px] w-full mx-auto px-4 py-4 grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
+      <!-- Formulario de captura (5 cols) -->
+      <section class="xl:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200 p-5 h-fit">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="font-bold text-base text-slate-900">Captura de Conteo Físico</h2>
+          <button id="btnToggleScanner" type="button"
+            class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium cursor-pointer">
+            Escanear Código
+          </button>
+        </div>
+
+        <!-- Visor de cámara -->
+        <div id="scannerContainer" class="hidden mb-4">
+          <div id="qr-reader" class="w-full rounded-lg overflow-hidden border border-slate-300"></div>
+          <p id="scannerHint" class="text-xs text-slate-500 mt-1"></p>
+        </div>
+
+        <form id="countForm" class="space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Usuario que realiza el conteo</label>
+            <input id="fUser" type="text" readonly
+              class="w-full rounded-lg border border-slate-200 bg-slate-100 text-slate-700 px-3 py-2 text-sm font-medium" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Código de Producto *</label>
+            <div class="flex gap-2">
+              <input id="fCode" type="text" required placeholder="Ej. 101.0101.00 o escanea código"
+                class="flex-1 rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <button id="btnLookupCode" type="button"
+                class="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer">
+                Buscar
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Descripción de Producto *</label>
+            <input id="fDescription" type="text" required placeholder="Nombre o descripción del producto"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Unidad de Medida *</label>
+              <input id="fUnit" list="unitOptions" type="text" required value="Unidad"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <datalist id="unitOptions">
+                <option value="Unidad"></option>
+                <option value="Caja"></option>
+                <option value="Paquete"></option>
+                <option value="Kg"></option>
+                <option value="Libra"></option>
+                <option value="Litro"></option>
+                <option value="Galón"></option>
+                <option value="Metro"></option>
+              </datalist>
+            </div>
+
+            <div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Bodega</label>
+                  <input id="fWarehouse" type="text" placeholder="Ej. Bodega Central"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Locación</label>
+                  <input id="fLocation" type="text" placeholder="Ej. Pasillo 2 / Estante A"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+              </div>
+            </div>
+            <div>
+              <label for="countType" class="block text-xs font-semibold text-slate-700 mb-1">Tipo Conteo *</label>
+              <select id="countType" name="countType"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="Conteo" selected>Conteo</option>
+                <option value="Recuento">Recuento</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Costo Unitario</label>
+              <input id="fCost" type="number" inputmode="decimal" step="0.0001" min="0" value="0"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Existencia Física (esta locación) *</label>
+              <input id="fPhysicalStock" type="number" inputmode="decimal" step="0.0001" required placeholder="0"
+                class="w-full rounded-lg border border-indigo-300 bg-indigo-50/40 px-3 py-2.5 sm:py-2 text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+          </div>
+
+          <!-- Panel de acumulado y restante por código -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-2">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div class="bg-white border border-slate-200 rounded-lg p-2">
+                <div class="text-[10px] uppercase text-slate-400 font-semibold">Sistema</div>
+                <div id="fSystemStockLabel" class="text-sm font-bold text-slate-800 font-mono">0</div>
+              </div>
+              <div class="bg-white border border-slate-200 rounded-lg p-2">
+                <div class="text-[10px] uppercase text-slate-400 font-semibold">Ya contado</div>
+                <div id="fAlreadyCountedLabel" class="text-sm font-bold text-indigo-700 font-mono">0</div>
+              </div>
+              <div class="bg-white border border-slate-200 rounded-lg p-2">
+                <div class="text-[10px] uppercase text-slate-400 font-semibold">Acumulado</div>
+                <div id="fProjectedTotalLabel" class="text-sm font-bold text-slate-900 font-mono">0</div>
+              </div>
+              <div class="bg-white border border-slate-200 rounded-lg p-2">
+                <div class="text-[10px] uppercase text-slate-400 font-semibold">Por contar</div>
+                <div id="fRemainingLabel" class="text-sm font-bold text-slate-600 font-mono">0</div>
+              </div>
+            </div>
+            <div class="flex justify-between text-[11px] text-slate-500 pt-0.5">
+              <span id="fRemainingHint">Ingresa un código para ver el avance acumulado.</span>
+              <span>Valor línea: <strong id="fTotalCostLabel" class="text-slate-700 font-mono">0.00</strong></span>
+            </div>
+          </div>
+
+          <div class="flex gap-2 pt-1">
+            <button type="submit"
+              class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-lg text-sm transition cursor-pointer">
+              Guardar Conteo
+            </button>
+            <button id="btnClearForm" type="button"
+              class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium px-4 py-2.5 rounded-lg text-sm transition cursor-pointer">
+              Limpiar
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Grid de historial en tiempo real (7 cols) -->
+      <section class="xl:col-span-8 flex flex-col min-w-0 bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="font-bold text-base text-slate-900">Historial de Conteos (Tiempo Real)</h2>
+            <p class="text-xs text-slate-500">
+              Sincronizado con PostgreSQL · <span id="catalogCountLabel">0</span> productos en catálogo ·
+              <span class="text-rose-600 font-semibold">Negativo rojo = faltante</span> ·
+              <span class="text-blue-600 font-semibold">Positivo azul = excedente</span>
+            </p>
+          </div>
+          <button id="btnRefreshCounts" type="button"
+            class="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium cursor-pointer">
+            Actualizar ahora
+          </button>
+        </div>
+
+        <!-- Filtros -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+          <input id="filterSearch" type="text" placeholder="Buscar por código, producto, locación o usuario..."
+            class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <select id="filterUser"
+            class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">Todos los usuarios</option>
+          </select>
+        </div>
+
+        <!-- Tabla -->
+        <div class="overflow-x-auto border border-slate-200 rounded-lg flex-1 touch-pan-x" style="-webkit-overflow-scrolling: touch;">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-2 py-1.5 whitespace-nowrap">Fecha / Hora</th>
+                <th class="px-2 py-1.5 whitespace-nowrap">Usuario</th>
+                <th class="px-2 py-1.5 whitespace-nowrap">Código / Producto</th>
+                <th class="px-2 py-1.5 whitespace-nowrap">U. Medida</th>
+                <th class="px-2 py-1.5 whitespace-nowrap">Locación</th>
+                <th class="px-2 py-1.5 whitespace-nowrap text-right">Sistema</th>
+                <th class="px-2 py-1.5 whitespace-nowrap text-right">Físico</th>
+                <th class="px-2 py-1.5 whitespace-nowrap text-right">Acumulado</th>
+                <th class="px-2 py-1.5 whitespace-nowrap text-right">Por contar</th>
+                <th class="px-2 py-1.5 whitespace-nowrap text-center">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="countsTbody" class="divide-y divide-slate-100">
+              <tr>
+                <td colspan="10" class="px-3 py-6 text-center text-slate-400">Cargando registros...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL GESTIÓN DE USUARIOS (SOLO ADMIN) -->
+  <div id="usersModal" class="hidden fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-slate-900">Gestión de Usuarios</h3>
+        <button id="btnCloseUsers" type="button" class="text-slate-500 hover:text-slate-800 text-sm font-bold cursor-pointer">✕</button>
+      </div>
+
+      <form id="createUserForm" class="grid grid-cols-1 sm:grid-cols-4 gap-2 mb-5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+        <input id="newUsername" type="text" required placeholder="Usuario (login)"
+          class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+        <input id="newFullName" type="text" required placeholder="Nombre completo"
+          class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+        <input id="newPassword" type="password" required placeholder="Clave (mín 6)"
+          class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+        <div class="flex gap-1">
+          <select id="newRole" class="flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+            <option value="contador">Contador</option>
+            <option value="admin">Admin</option>
+          </select>
+          <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold cursor-pointer">
+            Crear
+          </button>
+        </div>
+      </form>
+
+      <div class="overflow-x-auto border border-slate-200 rounded-lg">
+        <table class="min-w-full text-xs text-left">
+          <thead class="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+            <tr>
+              <th class="px-2 py-1.5 whitespace-nowrap">Usuario</th>
+              <th class="px-2 py-1.5 whitespace-nowrap">Nombre</th>
+              <th class="px-2 py-1.5 whitespace-nowrap">Rol</th>
+              <th class="px-2 py-1.5 whitespace-nowrap">Estado</th>
+              <th class="px-2 py-1.5 whitespace-nowrap text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="usersTbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    const TOKEN_KEY = 'inventapro_token';
+
+    let token = localStorage.getItem(TOKEN_KEY) || '';
+    let currentUser = null;
+    let needsSetup = false;
+    let catalogMap = new Map();
+    let currentSystemStock = 0;
+    let latestCounts = [];
+    let allCountsForCalc = [];
+    let pollTimer = null;
+    let html5QrCode = null;
+    let scannerRunning = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function formatDateTime(rowOrIso) {
+      const raw = (rowOrIso && typeof rowOrIso === 'object')
+        ? (rowOrIso.counted_at || rowOrIso.created_at || rowOrIso.timestamp || '')
+        : rowOrIso;
+      const d = raw ? new Date(raw) : new Date();
+      const target = Number.isNaN(d.getTime()) ? new Date() : d;
+      return {
+        date: target.toLocaleDateString('es-GT', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        time: target.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      };
+    }
+
+    function fmtNum(n, maxDec = 4, signed = false) {
+      const val = Number(n) || 0;
+      const formatted = val.toLocaleString('es-GT', { maximumFractionDigits: maxDec });
+      if (signed && val > 0) return `+${formatted}`;
+      return formatted;
+    }
+
+    (function attachWarehousePayloadHook() {
+      if (window.__inventaWarehouseHooked) return;
+      window.__inventaWarehouseHooked = true;
+      const origFetch = window.fetch;
+      if (typeof origFetch === "function") {
+        window.fetch = async function(input, init = {}) {
+          try {
+            const url = typeof input === "string" ? input : (input && input.url ? input.url : "");
+            const method = String(init.method || "GET").toUpperCase();
+            if (url.includes("/counts") && (method === "POST" || method === "PUT" || method === "PATCH") && typeof init.body === "string") {
+              const wh = String(document.getElementById("fWarehouse")?.value || "").trim();
+              if (wh) {
+                const parsed = JSON.parse(init.body);
+                if (parsed && typeof parsed === "object" && !parsed.warehouse && !parsed.bodega) {
+                  parsed.warehouse = wh;
+                  parsed.bodega = wh;
+                  init = { ...init, body: JSON.stringify(parsed) };
+                }
+              }
+            }
+          } catch (_) {}
+          return origFetch.call(this, input, init);
+        };
+      }
+    })();
+
+    // remaining > 0 => faltante (se muestra en negativo y rojo)
+    // remaining < 0 => excedente (se muestra en positivo y azul)
+    // remaining === 0 => cuadrado en 0 (verde)
+    function getRemainingPresentation(remaining) {
+      const rem = Number(remaining) || 0;
+      if (rem > 0) {
+        return {
+          text: fmtNum(-rem, 4, false),
+          colorClass: 'text-rose-600 font-bold'
+        };
+      }
+      if (rem < 0) {
+        return {
+          text: fmtNum(Math.abs(rem), 4, true),
+          colorClass: 'text-blue-600 font-bold'
+        };
+      }
+      return {
+        text: '0',
+        colorClass: 'text-emerald-600 font-bold'
+      };
+    }
+
+    function showToast(msg, type = 'info') {
+      const box = $('toastBox');
+      box.textContent = msg;
+      box.className = 'p-3 rounded-lg text-sm font-medium border ' + (
+        type === 'error'
+          ? 'bg-red-50 text-red-700 border-red-200'
+          : type === 'success'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : 'bg-sky-50 text-sky-700 border-sky-200'
+      );
+      box.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => box.classList.add('hidden'), 4000);
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const method = String(options.method || 'GET').toUpperCase();
+      const fetchOpts = { ...options, headers };
+      if (method === 'GET' && !fetchOpts.cache) {
+        fetchOpts.cache = 'no-store';
+      }
+      const res = await fetch(`${API_BASE}${path}`, fetchOpts);
+      let data = {};
+      try { data = await res.json(); } catch (_) {}
+
+      if (res.status === 401) {
+        clearSession();
+        await checkSetupAndRenderAuth('Tu sesión expiró o fue cerrada.');
+        throw new Error(data.error || 'No autorizado');
+      }
+
+      if (!res.ok) {
+        throw new Error(data.error || `Error HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    function setSession(newToken, user) {
+      token = newToken;
+      currentUser = user;
+      localStorage.setItem(TOKEN_KEY, newToken);
+    }
+
+async function stopScanner() {
+      try {
+        if (typeof html5QrCode !== "undefined" && html5QrCode) {
+          if (typeof scannerRunning === "undefined" || scannerRunning) {
+            await html5QrCode.stop();
+          }
+          try { await html5QrCode.clear(); } catch (_) {}
+        }
+      } catch (_) {}
+      if (typeof scannerRunning !== "undefined") {
+        scannerRunning = false;
+      }
+      var readerEl = document.getElementById("reader") || document.getElementById("qr-reader");
+      if (readerEl) readerEl.classList.add("hidden");
+    }
+
+    function clearSession() {
+      token = '';
+      currentUser = null;
+      localStorage.removeItem(TOKEN_KEY);
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = null;
+      if (catalogMap && typeof catalogMap.clear === 'function') {
+        catalogMap.clear();
+      }
+      const catLabel = document.getElementById('catalogCountLabel');
+      if (catLabel) catLabel.textContent = '0';
+      const tbody = document.getElementById('countsTbody');
+      if (tbody) tbody.innerHTML = '';
+      const usersModal = document.getElementById('usersModal');
+      if (usersModal) usersModal.classList.add('hidden');
+      if (window.__inventaUsersCache && typeof window.__inventaUsersCache.clear === 'function') {
+        window.__inventaUsersCache.clear();
+      }
+      stopScanner();
+    }
+
+    async function checkSetupAndRenderAuth(errorMsg = '') {
+      $('appScreen').classList.add('hidden');
+      $('authScreen').classList.remove('hidden');
+      $('authError').classList.add('hidden');
+      if (errorMsg) {
+        $('authError').textContent = errorMsg;
+        $('authError').classList.remove('hidden');
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/setup-status`);
+        const data = await res.json();
+        needsSetup = Boolean(data.needsSetup);
+      } catch (_) {
+        needsSetup = false;
+      }
+
+      if (needsSetup) {
+        $('authTitle').textContent = 'Configuración inicial';
+        $('authSubtitle').textContent = 'Crea la primera cuenta de Administrador para habilitar el sistema.';
+        $('fullNameGroup').classList.remove('hidden');
+        $('authSubmitBtn').textContent = 'Crear Administrador y Entrar';
+      } else {
+        $('authTitle').textContent = 'Iniciar sesión';
+        $('authSubtitle').textContent = 'Ingresa con tu usuario asignado para realizar el conteo físico.';
+        $('fullNameGroup').classList.add('hidden');
+        $('authSubmitBtn').textContent = 'Entrar al sistema';
+      }
+    }
+
+    $('authForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('authError').classList.add('hidden');
+
+      const username = $('authUsername').value.trim();
+      const password = $('authPassword').value;
+      const full_name = $('authFullName').value.trim();
+
+      try {
+        const endpoint = needsSetup ? '/auth/setup-admin' : '/auth/login';
+        const payload = needsSetup ? { username, full_name, password } : { username, password };
+        const res = await fetch(`${API_BASE}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error de autenticación');
+
+        setSession(data.token, data.user);
+        $('authPassword').value = '';
+        await enterApp();
+      } catch (err) {
+        $('authError').textContent = err.message;
+        $('authError').classList.remove('hidden');
+      }
+    });
+
+    async function enterApp() {
+      $('authScreen').classList.add('hidden');
+      $('appScreen').classList.remove('hidden');
+
+      $('currentUserLabel').textContent = `${currentUser.full_name} (@${currentUser.username})`;
+      $('roleBadge').textContent = currentUser.role === 'admin' ? 'Administrador' : 'Contador';
+      $('fUser').value = `${currentUser.full_name} (${currentUser.username})`;
+
+      if (currentUser.role === 'admin') {
+        $('btnOpenUsers').classList.remove('hidden');
+      } else {
+        $('btnOpenUsers').classList.add('hidden');
+      }
+
+      await Promise.all([loadCatalog(), loadCounts()]);
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(() => loadCounts(true), 6000);
+    }
+
+    $('btnLogout').addEventListener('click', async () => {
+      try { await apiFetch('/auth/logout', { method: 'POST' }); } catch (_) {}
+      clearSession();
+      await checkSetupAndRenderAuth();
+    });
+
+    // Catálogo y búsqueda
+    async function loadCatalog() {
+      const data = await apiFetch('/catalog');
+      catalogMap.clear();
+      for (const item of (data.items || [])) {
+        catalogMap.set(String(item.code).toLowerCase(), item);
+      }
+      $('catalogCountLabel').textContent = catalogMap.size;
+      updateCalcSummary();
+    }
+
+    function getAlreadyCountedForCode(code) {
+      const clean = String(code || '').trim().toLowerCase();
+      if (!clean) return 0;
+      let sum = 0;
+      for (const row of allCountsForCalc) {
+        if (String(row.code || '').trim().toLowerCase() === clean) {
+          sum += Number(row.physical_stock) || 0;
+        }
+      }
+      return sum;
+    }
+
+    function applyCatalogItem(item) {
+      if (!item) return;
+      $('fDescription').value = item.description || '';
+      $('fUnit').value = item.unit || 'Unidad';
+      $('fLocation').value = item.location || '';
+      $('fCost').value = item.cost ?? 0;
+      currentSystemStock = Number(item.system_stock) || 0;
+      updateCalcSummary();
+    }
+
+    async function lookupCode() {
+      const code = $('fCode').value.trim();
+      if (!code) {
+        currentSystemStock = 0;
+        updateCalcSummary();
+        return;
+      }
+
+      const cached = catalogMap.get(code.toLowerCase());
+      if (cached) {
+        applyCatalogItem(cached);
+        $('fPhysicalStock').focus();
+        return;
+      }
+
+      try {
+        const data = await apiFetch(`/catalog/${encodeURIComponent(code)}`);
+        if (data && data.item) {
+          catalogMap.set(code.toLowerCase(), data.item);
+          applyCatalogItem(data.item);
+          $('fPhysicalStock').focus();
+          return;
+        }
+      } catch (_) {}
+
+      currentSystemStock = 0;
+      updateCalcSummary();
+      showToast(`El código "${code}" no existe en la BD.`, 'error');
+    }
+
+    $('btnLookupCode').addEventListener('click', lookupCode);
+    $('fCode').addEventListener('input', updateCalcSummary);
+    $('fCode').addEventListener('change', lookupCode);
+    $('fCode').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        lookupCode();
+      }
+    });
+
+    function updateCalcSummary() {
+      const code = $('fCode').value.trim();
+      const cached = code ? catalogMap.get(code.toLowerCase()) : null;
+      const sysStock = cached ? Number(cached.system_stock) || 0 : currentSystemStock;
+
+      const alreadyCounted = getAlreadyCountedForCode(code);
+      const physInput = Number($('fPhysicalStock').value);
+      const physVal = Number.isNaN(physInput) ? 0 : physInput;
+      const projectedTotal = alreadyCounted + physVal;
+      const remaining = sysStock - projectedTotal;
+
+      const cost = Number($('fCost').value) || 0;
+      const totalLineCost = physVal * cost;
+
+      $('fSystemStockLabel').textContent = fmtNum(sysStock);
+      $('fAlreadyCountedLabel').textContent = fmtNum(alreadyCounted);
+      $('fProjectedTotalLabel').textContent = fmtNum(projectedTotal);
+
+      const remPres = getRemainingPresentation(remaining);
+      $('fRemainingLabel').textContent = remPres.text;
+      $('fRemainingLabel').className = `text-sm font-mono ${remPres.colorClass}`;
+
+      if (!code) {
+        $('fRemainingHint').textContent = 'Ingresa un código para ver el avance acumulado.';
+      } else if (remaining > 0) {
+        $('fRemainingHint').textContent = `Faltante de ${fmtNum(remaining)} respecto a existencia en sistema (${fmtNum(sysStock)}).`;
+      } else if (remaining < 0) {
+        $('fRemainingHint').textContent = `Excedente de ${fmtNum(Math.abs(remaining), 4, true)} sobre existencia en sistema (${fmtNum(sysStock)}).`;
+      } else {
+        $('fRemainingHint').textContent = `Cuadrado en 0: acumulado ${fmtNum(projectedTotal)} iguala sistema (${fmtNum(sysStock)}).`;
+      }
+
+      $('fTotalCostLabel').textContent = (function(){ const remVal = Number(typeof remaining !== 'undefined' ? remaining : 0) || 0; const costVal = Number($('fCost') ? $('fCost').value : 0) || 0; const raw = remVal * costVal; const clean = Object.is(raw, -0) || Math.abs(raw) === 0 ? 0 : Number(raw.toFixed(6)); return String(clean); })();
+      if (typeof syncLineValueFromRemaining === 'function') syncLineValueFromRemaining();
+    }
+
+    $('fPhysicalStock').addEventListener('input', updateCalcSummary);
+    $('fCost').addEventListener('input', updateCalcSummary);
+
+    function clearForm() {
+      $('fCode').value = '';
+      $('fDescription').value = '';
+      $('fUnit').value = 'Unidad';
+      $('fLocation').value = '';
+      $('fCost').value = '0';
+      $('fPhysicalStock').value = '';
+      currentSystemStock = 0;
+      updateCalcSummary();
+      $('fCode').focus();
+    }
+
+    $('btnClearForm').addEventListener('click', clearForm);
+
+    // Guardar conteo
+    $('countForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = $('fCode').value.trim();
+      if (code) {
+        const normCode = code.trim().toLowerCase();
+        let item = catalogMap.get(normCode);
+        if (!item && typeof catalogMap.entries === 'function') {
+          for (const [k, v] of catalogMap.entries()) {
+            if (String(k || '').trim().toLowerCase() === normCode) {
+              item = v;
+              break;
+            }
+          }
+        }
+        if (!item) {
+          try {
+            const data = await apiFetch(`/catalog/${encodeURIComponent(code.trim())}`);
+            const found = data && (data.item || data.product || data.data || (data.code ? data : null));
+            if (found) {
+              item = found;
+              catalogMap.set(normCode, item);
+              applyCatalogItem(item);
+            }
+          } catch (_) {}
+        }
+        if (!item && $('fDescription').value.trim()) {
+          item = { code: code.trim(), description: $('fDescription').value.trim(), system_stock: currentSystemStock };
+          catalogMap.set(normCode, item);
+        }
+        if (!item && !$('fDescription').value.trim()) {
+          showToast(`El código "${code}" no existe en la BD.`, 'error');
+          $('fCode').focus();
+          return;
+        }
+      }
+      const cached = code ? catalogMap.get(code.toLowerCase()) : null;
+      const sysStock = cached ? Number(cached.system_stock) || 0 : currentSystemStock;
+
+      try {
+        await apiFetch('/counts', {
+          method: 'POST',
+          body: JSON.stringify({
+            code,
+            description: $('fDescription').value.trim(),
+            unit: $('fUnit').value.trim() || 'Unidad',
+            location: $('fLocation').value.trim(),
+            cost: Number($('fCost').value) || 0,
+            system_stock: sysStock,
+            physical_stock: Number($('fPhysicalStock').value)
+          })
+        });
+        showToast('Conteo guardado en PostgreSQL.', 'success');
+        clearForm();
+        await loadCounts(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    // Historial y cálculo cronológico de acumulado y restante por código
+    function enrichCountsWithCumulative(allRows) {
+      const asc = [...allRows].sort((a, b) => Number(a.id) - Number(b.id));
+      const runningByCode = new Map();
+      const enrichedMap = new Map();
+
+      for (const r of asc) {
+        const key = String(r.code || '').trim().toLowerCase();
+        const prevAcc = runningByCode.get(key) || 0;
+        const phys = Number(r.physical_stock) || 0;
+        const acc = prevAcc + phys;
+        runningByCode.set(key, acc);
+
+        const catItem = catalogMap.get(key);
+        const sysStock = catItem !== undefined
+          ? Number(catItem.system_stock) || 0
+          : Number(r.system_stock) || 0;
+
+        const remaining = sysStock - acc;
+
+        enrichedMap.set(r.id, {
+          ...r,
+          system_stock: sysStock,
+          physical_stock: phys,
+          cumulative_counted: acc,
+          remaining_to_count: remaining
+        });
+      }
+
+      return allRows.map((r) => enrichedMap.get(r.id) || r);
+    }
+
+    function setHistoryCodeFilter(code) {
+      const clean = (code || '').trim();
+      historyCodeFilter = clean;
+      const btn = $('btnShowAllHistory');
+      if (btn) {
+        btn.classList.toggle('hidden', !historyCodeFilter);
+        btn.textContent = historyCodeFilter ? `Ver general (${historyCodeFilter})` : 'Ver general';
+      }
+      if (typeof loadCounts === 'function') {
+        loadCounts();
+      } else {
+        renderCountsTable([]);
+      }
+    }
+
+    window.clearHistoryCodeFilter = function() {
+      historyCodeFilter = '';
+      const btn = $('btnShowAllHistory');
+      if (btn) {
+        btn.classList.add('hidden');
+        btn.textContent = 'Ver general';
+      }
+      loadCounts();
+    };
+
+    
+    if (typeof window.renderCountsTable !== "function") {
+      window.renderCountsTable = function(rows, customMessage = null) {
+        const tbody = document.getElementById("countsTbody");
+        if (!tbody) return;
+        const list = Array.isArray(rows) ? rows : [];
+        if (!list.length) {
+          const msg = customMessage || "No hay registros de conteo para mostrar.";
+          tbody.innerHTML = `<tr><td colspan="10" class="px-3 py-6 text-center text-slate-400">${msg}</td></tr>`;
+          return;
+        }
+        const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => {
+          if (c === "&") return "&amp;";
+          if (c === "<") return "&lt;";
+          if (c === ">") return "&gt;";
+          if (c === String.fromCharCode(34)) return "&quot;";
+          return "&#39;";
+        });
+        tbody.innerHTML = list.map((r) => {
+          let fmtDt = "";
+          if (typeof formatDateTime === "function") {
+            try {
+              const parts = formatDateTime(r);
+              if (parts && typeof parts === "object") {
+                fmtDt = [parts.date, parts.time].filter(Boolean).join(" ");
+              } else if (parts) {
+                fmtDt = String(parts);
+              }
+            } catch (_) {}
+          }
+          if (!fmtDt) {
+            const rawDt = r.counted_at || r.created_at || r.updated_at || r.timestamp || r.date || r.fecha || "";
+            fmtDt = String(rawDt || "").trim().replace("T", " ").replace(/\.\d+Z?$/, "").replace("Z", "");
+          }
+          const dt = esc(fmtDt || "-");
+          const usr = esc(r.counted_by_name || r.counted_by_username || r.user || "-");
+          const code = esc(r.code || "");
+          const desc = esc(r.description || "");
+          const prod = code && desc ? `${code} - ${desc}` : (code || desc || "-");
+          const unit = esc(r.unit || r.uom || "Unidad");
+          const loc = esc(r.location || "-");
+          const sys = Number(r.system_stock ?? 0);
+          const phys = Number(r.physical_stock ?? 0);
+          const acc = Number(r.cumulative_counted ?? phys);
+          const rawRem = (r.remaining_to_count !== undefined && r.remaining_to_count !== null)
+            ? Number(r.remaining_to_count)
+            : (sys - acc);
+          // Faltante (rawRem > 0) => negativo; Excedente (rawRem < 0) => positivo
+          const porContarVal = -rawRem;
+          const porContarText = porContarVal > 0 ? `+${porContarVal}` : String(porContarVal);
+          const porContarCls = porContarVal < 0
+            ? "text-rose-600 font-bold"
+            : (porContarVal > 0 ? "text-blue-600 font-bold" : "text-emerald-600 font-bold");
+          const idAttr = esc(r.id ?? "");
+          return `<tr class="hover:bg-slate-50">
+            <td class="px-2 py-1.5 whitespace-nowrap">${dt}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap">${usr}</td>
+            <td class="px-2 py-1.5">${prod}${(function(){var t=String((r&&(r.count_type||r.tipo_conteo))||'').trim().toLowerCase();var rec=t.indexOf('recuent')===0||t.indexOf('recont')===0;return rec? '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">[Recuento]</span>': '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:600;background:#e0e7ff;color:#1e40af;border:1px solid #93c5fd;">[Conteo]</span>';})()}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap">${unit}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap">${loc}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap text-right">${sys}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap text-right">${phys}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap text-right">${acc}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap text-right ${porContarCls}">${porContarText}</td>
+            <td class="px-2 py-1.5 whitespace-nowrap text-center">${idAttr ? `<button type="button" data-delete-count="${idAttr}" class="text-rose-600 hover:underline text-xs">Eliminar</button>` : "-"}</td>
+          </tr>`;
+        }).join("");
+      };
+    }
+    const renderCountsTable = window.renderCountsTable;
+
+    
+    (function attachDeleteCountHandler() {
+      if (window.__inventaDeleteCountBound) return;
+      window.__inventaDeleteCountBound = true;
+      document.addEventListener("click", async (e) => {
+        const btn = e.target.closest ? e.target.closest("[data-delete-count]") : null;
+        if (!btn) return;
+        const id = String(btn.getAttribute("data-delete-count") || "").trim();
+        if (!id) return;
+        if (!confirm("¿Eliminar este registro de conteo?")) return;
+
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Eliminando...";
+        try {
+          await apiFetch(`/counts/${encodeURIComponent(id)}`, { method: "DELETE" });
+          if (typeof showToast === "function") showToast("Registro de conteo eliminado.", "success");
+          if (typeof loadCounts === "function") await loadCounts(true);
+        } catch (err) {
+          if (typeof showToast === "function") showToast(err && err.message ? err.message : "No se pudo eliminar el registro.", "error");
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    })();
+
+    
+    function syncLineValueFromRemaining() {
+      const lbl = document.getElementById("fTotalCostLabel");
+      if (!lbl) return;
+      const remEl = document.getElementById("fRemainingLabel");
+      const costEl = document.getElementById("fCost");
+      const remText = remEl ? String(remEl.textContent || "").replace(/,/g, "").trim() : "0";
+      const remNum = Number(remText);
+      const remVal = Number.isFinite(remNum) ? remNum : (typeof remaining !== "undefined" ? Number(remaining) || 0 : 0);
+      const costVal = costEl ? (Number(String(costEl.value || "0").replace(/,/g, "")) || 0) : 0;
+      const prod = remVal * costVal;
+      const clean = (!Number.isFinite(prod) || Object.is(prod, -0) || Math.abs(prod) === 0)
+        ? 0
+        : Number(prod.toFixed(6));
+      lbl.textContent = String(clean);
+    }
+
+    
+    (function attachUsersModalHandlers() {
+      if (window.__inventaUsersModalBound) return;
+      window.__inventaUsersModalBound = true;
+
+      window.__inventaUsersCache = window.__inventaUsersCache || new Map();
+
+      async function sendUserUpdate(id, payload, isDisabling) {
+        const encId = encodeURIComponent(String(id));
+        try {
+          return await apiFetch(`/users/${encId}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload)
+          });
+        } catch (err1) {
+          const msg1 = String(err1 && err1.message ? err1.message : "");
+          if (/404|405|not allowed|not found/i.test(msg1)) {
+            if (isDisabling && payload.active === false) {
+              try {
+                return await apiFetch(`/users/${encId}`, { method: "DELETE" });
+              } catch (_) {}
+            }
+            return await apiFetch(`/users/${encId}`, {
+              method: "PUT",
+              body: JSON.stringify(payload)
+            });
+          }
+          throw err1;
+        }
+      }
+
+      async function refreshUsersList() {
+        const modal = document.getElementById("usersModal");
+        if (!modal) return;
+        const theadRow = modal.querySelector("thead tr");
+        if (theadRow && !theadRow.querySelector('[data-col="actions"]')) {
+          const th = document.createElement("th");
+          th.setAttribute("data-col", "actions");
+          th.className = "px-2.5 py-1.5 text-right text-xs font-semibold text-slate-600";
+          th.textContent = "Acciones";
+          theadRow.appendChild(th);
+        }
+        const tbody = modal.querySelector("tbody");
+        if (!tbody) return;
+        tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-3 text-center text-xs text-slate-400">Cargando usuarios...</td></tr>';
+        try {
+          const res = await apiFetch("/users");
+          const list = Array.isArray(res) ? res : (res.users || res.rows || res.data || []);
+          window.__inventaUsersCache.clear();
+          if (!list.length) {
+            tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-3 text-center text-xs text-slate-400">Sin usuarios registrados.</td></tr>';
+            return;
+          }
+          const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => (
+            c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;"
+          ));
+          tbody.innerHTML = list.map((u) => {
+            const uid = u.id ?? u.user_id ?? u.username ?? "";
+            const isActive = u.active !== false && u.is_active !== false && String(u.status || "").toLowerCase() !== "inactive";
+            if (uid !== "") window.__inventaUsersCache.set(String(uid), u);
+            const uidAttr = esc(uid);
+            return `
+            <tr class="hover:bg-slate-50 ${isActive ? "" : "opacity-60"}">
+              <td class="px-2.5 py-1.5 text-xs font-mono">${esc(u.username || "")}</td>
+              <td class="px-2.5 py-1.5 text-xs">${esc(u.full_name || u.name || "-")}</td>
+              <td class="px-2.5 py-1.5 text-xs">
+                ${uidAttr ? `<select data-role-user="${uidAttr}" class="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-800 cursor-pointer">
+                  <option value="contador" ${String(u.role || "").toLowerCase() === "contador" ? "selected" : ""}>contador</option>
+                  <option value="admin" ${String(u.role || "").toLowerCase() === "admin" ? "selected" : ""}>admin</option>
+                </select>` : esc(u.role || "-")}
+              </td>
+              <td class="px-2.5 py-1.5 text-xs">${isActive ? "Activo" : "Inactivo"}</td>
+              <td class="px-2.5 py-1.5 text-xs text-right whitespace-nowrap space-x-2">
+                ${uidAttr ? `<button type="button" data-edit-user="${uidAttr}" class="text-indigo-600 hover:underline font-medium cursor-pointer">Modificar</button>` : ""}
+                ${uidAttr ? `<button type="button" data-toggle-user="${uidAttr}" data-next-active="${isActive ? "0" : "1"}" class="${isActive ? "text-rose-600" : "text-emerald-600"} hover:underline font-medium cursor-pointer">${isActive ? "Deshabilitar" : "Habilitar"}</button>` : ""}
+              </td>
+            </tr>
+          `;
+          }).join("");
+        } catch (err) {
+          tbody.innerHTML = `<tr><td colspan="5" class="px-3 py-3 text-center text-xs text-rose-600">${String(err && err.message ? err.message : "No se pudo cargar usuarios")}</td></tr>`;
+        }
+      }
+
+      document.addEventListener("click", async (e) => {
+        const openBtn = e.target.closest ? e.target.closest("#btnOpenUsers") : null;
+        if (openBtn) {
+          const modal = document.getElementById("usersModal");
+          if (modal) {
+            modal.classList.remove("hidden");
+            await refreshUsersList();
+          }
+          return;
+        }
+
+        const closeBtn = e.target.closest ? e.target.closest("#btnCloseUsers") : null;
+        if (closeBtn) {
+          const modal = document.getElementById("usersModal");
+          if (modal) modal.classList.add("hidden");
+          return;
+        }
+
+        const modal = document.getElementById("usersModal");
+        if (modal && !modal.classList.contains("hidden") && e.target === modal) {
+          modal.classList.add("hidden");
+        }
+
+        const editBtn = e.target.closest ? e.target.closest("[data-edit-user]") : null;
+        if (editBtn) {
+          const uid = String(editBtn.getAttribute("data-edit-user") || "");
+          const cur = (window.__inventaUsersCache && window.__inventaUsersCache.get(uid)) || {};
+          const nextName = prompt("Nombre completo:", cur.full_name || cur.name || "");
+          if (nextName === null) return;
+          const nextRole = prompt("Rol (admin / contador):", cur.role || "contador");
+          if (nextRole === null) return;
+          const trimmedName = nextName.trim();
+          const trimmedRole = nextRole.trim().toLowerCase();
+          if (!trimmedName || !["admin", "contador"].includes(trimmedRole)) {
+            if (typeof showToast === "function") showToast("Nombre inválido o rol debe ser admin o contador.", "error");
+            return;
+          }
+          editBtn.disabled = true;
+          try {
+            await sendUserUpdate(uid, { full_name: trimmedName, role: trimmedRole }, false);
+            if (typeof showToast === "function") showToast("Usuario actualizado.", "success");
+            await refreshUsersList();
+          } catch (err) {
+            if (typeof showToast === "function") showToast(err && err.message ? err.message : "No se pudo modificar el usuario.", "error");
+            editBtn.disabled = false;
+          }
+          return;
+        }
+
+        const toggleBtn = e.target.closest ? e.target.closest("[data-toggle-user]") : null;
+        if (toggleBtn) {
+          const uid = String(toggleBtn.getAttribute("data-toggle-user") || "");
+          const nextActive = toggleBtn.getAttribute("data-next-active") === "1";
+          const actionLabel = nextActive ? "habilitar" : "deshabilitar";
+          if (!confirm(`¿Seguro que deseas ${actionLabel} este usuario?`)) return;
+          toggleBtn.disabled = true;
+          try {
+            await sendUserUpdate(uid, { active: nextActive }, !nextActive);
+            if (typeof showToast === "function") showToast(`Usuario ${nextActive ? "habilitado" : "deshabilitado"}.`, "success");
+            await refreshUsersList();
+          } catch (err) {
+            if (typeof showToast === "function") showToast(err && err.message ? err.message : `No se pudo ${actionLabel} el usuario.`, "error");
+            toggleBtn.disabled = false;
+          }
+          return;
+        }
+
+      });
+
+
+      document.addEventListener("change", async (e) => {
+        const sel = e.target && e.target.closest ? e.target.closest("[data-role-user]") : null;
+        if (!sel) return;
+        const uid = String(sel.getAttribute("data-role-user") || "");
+        const nextRole = String(sel.value || "").trim().toLowerCase();
+        if (!uid || !["admin", "contador"].includes(nextRole)) return;
+        const cur = (window.__inventaUsersCache && window.__inventaUsersCache.get(uid)) || {};
+        const prevRole = String(cur.role || "contador").toLowerCase();
+        if (prevRole === nextRole) return;
+
+        sel.disabled = true;
+        try {
+          await sendUserUpdate(uid, { role: nextRole }, false);
+          if (typeof showToast === "function") showToast(`Rol actualizado a ${nextRole}.`, "success");
+          await refreshUsersList();
+        } catch (err) {
+          sel.value = prevRole;
+          if (typeof showToast === "function") showToast(err && err.message ? err.message : "No se pudo cambiar el rol.", "error");
+          sel.disabled = false;
+        }
+      });
+
+      document.addEventListener("submit", async (e) => {
+        const form = e.target;
+        if (!form || form.id !== "createUserForm") return;
+        e.preventDefault();
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn && submitBtn.disabled) return;
+
+        const payload = {
+          username: (document.getElementById("newUsername")?.value || "").trim(),
+          full_name: (document.getElementById("newFullName")?.value || "").trim(),
+          password: document.getElementById("newPassword")?.value || "",
+          role: document.getElementById("newRole")?.value || "contador"
+        };
+
+        const origText = submitBtn ? submitBtn.textContent : "";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Creando...";
+        }
+        try {
+          await apiFetch("/users", {
+            method: "POST",
+            body: JSON.stringify(payload)
+          });
+          form.reset();
+          if (typeof showToast === "function") showToast("Usuario creado correctamente.", "success");
+          await refreshUsersList();
+        } catch (err) {
+          if (typeof showToast === "function") showToast(err && err.message ? err.message : "Error al crear usuario.", "error");
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = origText;
+          }
+        }
+      });
+    })();
+
+    
+    (function attachExportAndPrintHandlers() {
+      if (window.__inventaExportPrintBound) return;
+      window.__inventaExportPrintBound = true;
+
+      function getCurrentCountsRows() {
+        if (Array.isArray(window.allCountsForCalc) && window.allCountsForCalc.length) {
+          return window.allCountsForCalc;
+        }
+        if (typeof allCountsForCalc !== "undefined" && Array.isArray(allCountsForCalc)) {
+          return allCountsForCalc;
+        }
+        return [];
+      }
+
+      function computeEnrichedRows(list) {
+        const normCode = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "");
+        const getTs = (item, idx) => {
+          const raw = item.counted_at || item.created_at || item.updated_at || item.timestamp || item.date || item.fecha || "";
+          const t = Date.parse(raw);
+          if (!Number.isNaN(t)) return t;
+          const numId = Number(item.id);
+          return Number.isFinite(numId) ? numId : idx;
+        };
+
+        const indexed = list.map((item, idx) => ({ item, idx, ts: getTs(item, idx) }));
+        // Orden cronológico ascendente para acumular bien
+        const sortedAsc = [...indexed].sort((a, b) => (a.ts - b.ts) || (a.idx - b.idx));
+
+        const accByCode = new Map();
+        const enrichedByIdx = new Map();
+
+        for (const entry of sortedAsc) {
+          const r = entry.item;
+          const codeKey = normCode(r.code || r.product_code || r.codigo) || `__row_${entry.idx}`;
+          const sys = Number(r.system_stock ?? 0) || 0;
+          const phys = Number(r.physical_stock ?? 0) || 0;
+          const cost = Number(r.unit_cost ?? r.cost ?? 0) || 0;
+
+          const prevAcc = accByCode.get(codeKey) || 0;
+          const nextAcc = prevAcc + phys;
+          accByCode.set(codeKey, nextAcc);
+
+          const remaining = sys - nextAcc;
+          // Por_Contar: negativo si faltante (remaining > 0), positivo si excedente (remaining < 0)
+          const porContar = -remaining;
+          const rawVal = porContar * cost;
+          const valorLinea = (!Number.isFinite(rawVal) || Object.is(rawVal, -0) || Math.abs(rawVal) === 0)
+            ? 0
+            : Number(rawVal.toFixed(4));
+
+          const dt = r.counted_at || r.created_at || r.updated_at || r.timestamp || r.date || r.fecha || "";
+          const usr = r.counted_by_name || r.counted_by_username || r.user || "-";
+          const code = r.code || r.product_code || r.codigo || "";
+          const desc = r.description || r.descripcion || "";
+          const prod = code && desc ? `${code} - ${desc}` : (code || desc || "-");
+          const unit = r.unit || r.uom || "Unidad";
+          const loc = r.location || r.locacion || "-";
+
+          enrichedByIdx.set(entry.idx, {
+            Fecha: String(dt || "").replace("T", " ").replace(/\.\d+Z?$/, "").replace("Z", "") || "-",
+            Usuario: String(usr),
+            Codigo: String(code),
+            Descripcion: String(desc),
+            Producto: String(prod),
+            Unidad: String(unit),
+            Bodega: String(r.warehouse || r.bodega || document.getElementById("fWarehouse")?.value || "-"),
+            Locacion: String(loc),
+            Sistema: sys,
+            Existencia_Fisica: phys,
+            Acumulado: nextAcc,
+            Por_Contar: porContar,
+            Costo_Unitario: cost,
+            Valor_Linea: valorLinea
+          });
+        }
+
+        return list.map((_, idx) => enrichedByIdx.get(idx));
+      }
+
+      function normalizeCountRow(r) {
+        return computeEnrichedRows([r])[0];
+      }
+
+      function downloadCsvFallback(rows, filenameBase) {
+        const headers = Object.keys(rows[0] || { Codigo: "", Descripcion: "" });
+        const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const lines = [
+          headers.map(escCsv).join(","),
+          ...rows.map((row) => headers.map((h) => escCsv(row[h])).join(","))
+        ];
+        const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${filenameBase}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      document.addEventListener("click", async (e) => {
+        const exportBtn = e.target.closest ? e.target.closest("#btnExportCounts") : null;
+        if (exportBtn) {
+          exportBtn.disabled = true;
+          try {
+            let rawList = getCurrentCountsRows();
+            if (!rawList.length && typeof apiFetch === "function") {
+              const res = await apiFetch("/counts");
+              rawList = Array.isArray(res) ? res : (res.counts || res.rows || res.data || []);
+            }
+            if (!rawList.length) {
+              if (typeof showToast === "function") showToast("No hay conteos para exportar.", "error");
+              return;
+            }
+
+            const normKey = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "");
+            const histCode = normKey(
+              (typeof historyCodeFilter !== "undefined" ? historyCodeFilter : window.historyCodeFilter) || ""
+            );
+            const fCodeVal = normKey(document.getElementById("fCode")?.value || "");
+            const activeCode = histCode || fCodeVal;
+
+            const searchTerm = String(document.getElementById("filterSearch")?.value || "").trim().toLowerCase();
+            const filterUserVal = String(document.getElementById("filterUser")?.value || "").trim().toLowerCase();
+
+            let filteredList = rawList;
+            if (activeCode) {
+              const matchedHist = filteredList.filter(
+                (r) => normKey(r.code || r.product_code || r.codigo) === activeCode
+              );
+              if (matchedHist.length) filteredList = matchedHist;
+            }
+            if (searchTerm) {
+              filteredList = filteredList.filter((r) =>
+                [r.code, r.product_code, r.codigo, r.description, r.descripcion, r.warehouse, r.bodega, r.location, r.locacion, r.user, r.counted_by_name, r.counted_by_username]
+                  .some((v) => String(v || "").toLowerCase().includes(searchTerm))
+              );
+            }
+            if (filterUserVal) {
+              filteredList = filteredList.filter((r) =>
+                [r.user, r.counted_by_name, r.counted_by_username, r.user_id]
+                  .some((v) => String(v || "").trim().toLowerCase() === filterUserVal || String(v || "").toLowerCase().includes(filterUserVal))
+              );
+            }
+
+            let currentRecordList = [];
+            if (fCodeVal) {
+              currentRecordList = rawList.filter(
+                (r) => normKey(r.code || r.product_code || r.codigo) === fCodeVal
+              );
+            }
+            if (!currentRecordList.length && histCode) {
+              currentRecordList = rawList.filter(
+                (r) => normKey(r.code || r.product_code || r.codigo) === histCode
+              );
+            }
+            if (!currentRecordList.length) {
+              const sourceForLast = filteredList.length ? filteredList : rawList;
+              currentRecordList = [sourceForLast[sourceForLast.length - 1]];
+            }
+
+            const sampleCur = currentRecordList[0] || {};
+            const curLabel = sampleCur.code || sampleCur.product_code || sampleCur.codigo || sampleCur.description || "Registro actual";
+            const hasFilter = Boolean(activeCode || searchTerm || filterUserVal);
+
+            const option = prompt(
+              "¿Qué registros deseas exportar?\n" +
+              `1 = Registro actual (${curLabel}: ${currentRecordList.length} reg.)\n` +
+              `2 = Todos (${rawList.length} reg.)`,
+              fCodeVal ? "1" : "3"
+            );
+            if (option === null) {
+              return;
+            }
+
+            const pick = option.trim();
+            if (pick !== "1" && pick !== "2") {
+              if (typeof showToast === "function") showToast("Elige 1 para Registro actual o 2 para Todos.", "error");
+              return;
+            }
+            let chosenList = rawList;
+            let suffix = "todos";
+            if (pick === "1") {
+              chosenList = currentRecordList;
+              suffix = "actual";
+            }
+
+            const rows = computeEnrichedRows(chosenList);
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+            const baseName = `conteos_inventapro_${suffix}_${stamp}`;
+
+            if (typeof XLSX !== "undefined" && XLSX.utils && XLSX.writeFile) {
+              const ws = XLSX.utils.json_to_sheet(rows);
+              const wb = XLSX.utils.book_new();
+              XLSX.utils.book_append_sheet(wb, ws, "Conteos");
+              XLSX.writeFile(wb, `${baseName}.xlsx`);
+            } else {
+              downloadCsvFallback(rows, baseName);
+            }
+            if (typeof showToast === "function") showToast(`Exportados ${rows.length} registro(s) (${suffix}).`, "success");
+          } catch (err) {
+            if (typeof showToast === "function") showToast(err && err.message ? err.message : "No se pudieron exportar los conteos.", "error");
+          } finally {
+            exportBtn.disabled = false;
+          }
+          return;
+        }
+
+        const printBtn = e.target.closest ? e.target.closest("#btnPrintCounts") : null;
+        if (printBtn) {
+          let preview = document.getElementById("printPreviewArea");
+          if (!preview) {
+            preview = document.createElement("div");
+            preview.id = "printPreviewArea";
+            document.body.appendChild(preview);
+          }
+          let rawList = typeof getCurrentCountsRows === "function" ? getCurrentCountsRows() : [];
+          if ((!Array.isArray(rawList) || !rawList.length) && typeof apiFetch === "function") {
+            try {
+              const res = await apiFetch("/counts");
+              rawList = Array.isArray(res) ? res : (res.counts || res.rows || res.data || []);
+            } catch (_) {}
+          }
+          if (!Array.isArray(rawList) || !rawList.length) {
+            if (typeof showToast === "function") showToast("No hay registros de conteo para imprimir.", "error");
+            return;
+          }
+
+          const normKey = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "");
+          const histCode = normKey(
+            (typeof historyCodeFilter !== "undefined" ? historyCodeFilter : window.historyCodeFilter) || ""
+          );
+          const fCodeVal = normKey(document.getElementById("fCode")?.value || "");
+
+          let currentRecordList = [];
+          if (fCodeVal) {
+            currentRecordList = rawList.filter((r) => normKey(r.code || r.product_code || r.codigo) === fCodeVal);
+          }
+          if (!currentRecordList.length && histCode) {
+            currentRecordList = rawList.filter((r) => normKey(r.code || r.product_code || r.codigo) === histCode);
+          }
+          if (!currentRecordList.length) {
+            currentRecordList = [rawList[rawList.length - 1]];
+          }
+
+          const sampleCur = currentRecordList[0] || {};
+          const curLabel = sampleCur.code || sampleCur.product_code || sampleCur.codigo || sampleCur.description || "Registro actual";
+
+          const option = prompt(
+            "¿Qué registros deseas imprimir?\n" +
+            `1 = Registro actual (${curLabel}: ${currentRecordList.length} reg.)\n` +
+            `2 = Todos (${rawList.length} reg.)`,
+            fCodeVal ? "1" : "2"
+          );
+          if (option === null) return;
+
+          const pick = option.trim();
+          if (pick !== "1" && pick !== "2") {
+            if (typeof showToast === "function") showToast("Elige 1 para Registro actual o 2 para Todos.", "error");
+            return;
+          }
+
+          const chosenList = pick === "1" ? currentRecordList : rawList;
+          const rows = typeof computePrintRows === "function"
+            ? computePrintRows(chosenList)
+            : (typeof computeEnrichedRows === "function" ? computeEnrichedRows(chosenList) : chosenList);
+
+          const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => {
+            if (c === "&") return "&amp;";
+            if (c === "<") return "&lt;";
+            if (c === ">") return "&gt;";
+            if (c === String.fromCharCode(34)) return "&quot;";
+            return "&#39;";
+          });
+
+          const tituloModo = pick === "1" ? `Registro actual (${curLabel})` : "Todos los registros";
+          preview.innerHTML = `
+            <div style="padding:12px;font-family:Arial,sans-serif;font-size:11px;">
+              <h2 style="margin:0 0 4px;font-size:15px;">Reporte de Conteos - InventaPro Live</h2>
+              <div style="margin-bottom:8px;color:#334155;">Modo: <strong>${esc(tituloModo)}</strong> | Registros: <strong>${rows.length}</strong></div>
+              <table border="1" cellspacing="0" cellpadding="4" style="width:100%;border-collapse:collapse;">
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Usuario</th>
+                    <th>Código</th>
+                    <th>Producto</th>
+                    <th>Unidad</th>
+                    <th>Bodega</th>
+                    <th>Locación</th>
+                    <th>Sistema</th>
+                    <th>Exist. Física</th>
+                    <th>Acumulado</th>
+                    <th>Por Contar</th>
+                    <th>Costo Unit.</th>
+                    <th>Valor Línea</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(rows) && rows.length ? rows.map((r) => {
+                    const pc = Number(r.Por_Contar ?? 0);
+                    const pcTxt = pc > 0 ? `+${pc}` : String(pc);
+                    return `<tr>
+                      <td>${esc(r.Fecha)}</td>
+                      <td>${esc(r.Usuario)}</td>
+                      <td>${esc(r.Codigo)}</td>
+                      <td>${esc(r.Producto)}</td>
+                      <td>${esc(r.Unidad)}</td>
+                      <td>${esc(r.Bodega || r.warehouse || r.bodega || "-")}</td>
+                      <td>${esc(r.Locacion)}</td>
+                      <td>${esc(r.Sistema)}</td>
+                      <td>${esc(r.Existencia_Fisica)}</td>
+                      <td>${esc(r.Acumulado)}</td>
+                      <td>${esc(pcTxt)}</td>
+                      <td>${esc(r.Costo_Unitario)}</td>
+                      <td>${esc(r.Valor_Linea)}</td>
+                    </tr>`;
+                  }).join("") : '<tr><td colspan="13">Sin registros de conteo.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          `;
+          window.print();
+        }
+      });
+    })();
+
+    async function loadCounts(silent = false) {
+      try {
+        const allData = await apiFetch('/counts');
+        allCountsForCalc = Array.isArray(allData)
+          ? allData
+          : (allData.counts || allData.rows || allData.data || []);
+        syncUserFilterOptions(allCountsForCalc);
+
+        const userFilter = $('filterUser').value;
+        const searchFilter = $('filterSearch').value.trim().toLowerCase();
+
+        const enrichedAll = enrichCountsWithCumulative(allCountsForCalc);
+        const activeCodeFilter = String((typeof historyCodeFilter !== 'undefined' ? historyCodeFilter : window.historyCodeFilter) || '').trim().toLowerCase();
+        const showAllBtn = $('btnShowAllHistory');
+        if (showAllBtn) {
+          showAllBtn.classList.toggle('hidden', !activeCodeFilter);
+          if (activeCodeFilter) showAllBtn.textContent = `Ver general (${activeCodeFilter})`;
+        }
+
+        const filtered = enrichedAll.filter((r) => {
+          if (activeCodeFilter && String(r.code || '').trim().toLowerCase() !== activeCodeFilter) {
+            return false;
+          }
+          if (userFilter && String(r.counted_by_username || '').toLowerCase() !== userFilter.toLowerCase()) {
+            return false;
+          }
+          if (searchFilter) {
+            const hay = `${r.code || ''} ${r.description || ''} ${r.location || ''} ${r.counted_by_name || ''} ${r.counted_by_username || ''}`.toLowerCase();
+            if (!hay.includes(searchFilter)) return false;
+          }
+          return true;
+        });
+
+        latestCounts = filtered;
+        renderCountsTable(latestCounts);
+        updateCalcSummary();
+      } catch (err) {
+        if (typeof renderCountsTable === "function") {
+          renderCountsTable([], err && err.message ? `Error al cargar historial: ${err.message}` : "No se pudieron cargar los registros.");
+        }
+        if (!silent) showToast(err.message, 'error');
+      }
+    }
+
+    function syncUserFilterOptions(rows) {
+      const sel = $('filterUser');
+      const currentVal = sel.value;
+      const usersMap = new Map();
+      for (const r of rows) {
+        if (r.counted_by_username) {
+          usersMap.set(r.counted_by_username, r.counted_by_name || r.counted_by_username);
+        }
+      }
+      sel.innerHTML = '<option value="">Todos los usuarios</option>';
+      for (const [uname, name] of usersMap.entries()) {
+        const opt = document.createElement('option');
+        opt.value = uname;
+        opt.textContent = `${name} (@${uname})`;
+        sel.appendChild(opt);
+      }
+      if (usersMap.has(currentVal)) sel.value = currentVal;
+    }
+
+    window.historyCodeFilter = window.historyCodeFilter || '';
+
+    (function attachCodeHistoryFilterHook() {
+      const codeInput = document.getElementById('fCode');
+      if (codeInput && !codeInput.dataset.historyHooked) {
+        codeInput.dataset.historyHooked = '1';
+        codeInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            const val = codeInput.value.trim();
+            if (val && typeof setHistoryCodeFilter === 'function') {
+              setTimeout(() => setHistoryCodeFilter((val)), 120);
+            }
+          }
+        });
+        codeInput.addEventListener('change', () => {
+          const val = codeInput.value.trim();
+          if (val && typeof setHistoryCodeFilter === 'function') {
+            setTimeout(() => setHistoryCodeFilter((val)), 120);
+          }
+        });
+      }
+      const origLookup = window.lookupCode;
+      if (typeof origLookup === 'function' && !origLookup._historyWrapped) {
+        const wrapped = async function(...args) {
+          const res = await origLookup.apply(this, args);
+          const val = document.getElementById('fCode')?.value.trim() || '';
+          if (val && typeof setHistoryCodeFilter === 'function') {
+            setHistoryCodeFilter((val));
+          }
+          return res;
+        };
+        wrapped._historyWrapped = true;
+        window.lookupCode = wrapped;
+      }
+    })();
+  function isVisible(el) {
+    if (!el) return false;
+    var st = window.getComputedStyle(el);
+    return !el.classList.contains("hidden") && st.display !== "none" && st.visibility !== "hidden" && st.opacity !== "0";
+  }
+
+
+  function showModal(modal) {
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    modal.style.display = "";
+    if (window.getComputedStyle(modal).display === "none") {
+      modal.style.display = "flex";
+    }
+    modal.setAttribute("aria-hidden", "false");
+  }
+
+  function findModalForButton(btn) {
+    var closest = btn.closest('dialog, [role="dialog"], .modal, [id*="modal" i], [class*="modal" i]');
+    if (closest) return closest;
+
+    var all = document.querySelectorAll('dialog, [role="dialog"], .modal, [id*="modal" i], [class*="modal" i]');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (isVisible(el) && /export|imprimir|print|alcance|conteos/i.test(el.innerText || "")) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function low(v) {
+    return String(v == null ? "" : v).toLowerCase().trim();
+  }
+
+  function findPrintModal() {
+    var ids = ["printScopeModal", "printModal", "PrintModal", "reportScopeModal"];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) return el;
+    }
+    var all = document.querySelectorAll('dialog, [role="dialog"], .modal, [id*="modal" i], [class*="modal" i]');
+    for (var j = 0; j < all.length; j++) {
+      var mEl = all[j];
+      if (mEl.id === "exportScopeModal") continue;
+      if (/imprimir.*alcance|alcance.*imprimir|todos los conteos/i.test(mEl.innerText || "")) {
+        return mEl;
+      }
+    }
+    return null;
+  }
+
+  function isDismissButton(btn) {
+    if (!btn) return false;
+    var id = low(btn.id);
+    var cls = low(typeof btn.className === "string" ? btn.className : "");
+    var txt = low(btn.innerText || btn.textContent);
+    var title = low(btn.getAttribute("title") || btn.getAttribute("aria-label") || "");
+    var dismiss = low(btn.getAttribute("data-dismiss") || btn.getAttribute("data-bs-dismiss") || "");
+
+    if (dismiss === "modal" || dismiss === "dialog") return true;
+    if (/cancel|close|cerrar|dismiss/.test(id) || /cancel|close|cerrar/.test(cls)) return true;
+    if (/cancelar|cerrar|close|volver/.test(txt) || /cancelar|cerrar|close/.test(title)) return true;
+    if (txt === "x" || txt === "×") return true;
+    return false;
+  }
+
+  function getSelectedScope(modalEl) {
+    var root = modalEl || document;
+    var checked = root.querySelector('input[type="radio"]:checked');
+    if (checked) {
+      var val = low(checked.value);
+      var lbl = low((checked.closest("label") && checked.closest("label").innerText) || "");
+      if (val === "all" || /todos/.test(val) || /todos/.test(lbl)) return "all";
+    }
+    return "filtered";
+  }
+
+  document.addEventListener("click", async function(ev) {
+    var btn = ev.target.closest("button, a, [role='button'], span");
+    if (!btn) return;
+
+    var modal = findModalForButton(btn);
+    var txt = low(btn.innerText || btn.textContent);
+    var id = low(btn.id);
+    var cls = low(typeof btn.className === "string" ? btn.className : "");
+    var title = low(btn.getAttribute("title") || btn.getAttribute("aria-label") || "");
+
+    // 1) Manejar Cancelar / Cerrar en modales de Exportar o Imprimir
+    if (modal && /export|imprimir|print|alcance|conteos/.test(low((modal.id || "") + " " + (modal.innerText || ""))) && isCancelBtn(btn)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      window._suppressMainPrintUntil = Date.now() + 800;
+      hideModal(modal);
+      return;
+    }
+
+    // 2) Manejar botones relacionados con Imprimir
+    var isPrintBtn = (id.indexOf("print") !== -1 || cls.indexOf("print") !== -1 ||
+      title.indexOf("imprimir") !== -1 || title.indexOf("print") !== -1 ||
+      /\bimprimir\b|\bprint\b/.test(txt));
+
+      var printModal = typeof findPrintModal === "function" ? findPrintModal() : null;
+    var printModalVisible = isVisible(printModal);
+    var insidePrintModal = !!(printModal && printModal.contains(btn));
+
+    if (!isPrintBtn && !insidePrintModal) return;
+
+    // Si existe un modal de impresión oculto y el clic fue fuera del modal, abrirlo
+    if (!insidePrintModal && printModal && !printModalVisible) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      showModal(printModal);
+      return;
+    }
+
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+
+    let isPrinting = false;
+    if (isPrinting) return;
+    isPrinting = true;
+
+    try {
+      
+      if (typeof window.getSelectedScope !== "function") {
+        window.getSelectedScope = function(modal) {
+          var checked = modal && modal.querySelector
+            ? modal.querySelector('input[name="printScope"]:checked, input[type="radio"]:checked, select[name="printScope"], select')
+            : null;
+          var val = checked ? String(checked.value || "").trim().toLowerCase() : "";
+          if (val === "all" || val === "todos" || val === "2") return "all";
+          return "current";
+        };
+      }
+      function hideModal(modal) {
+        if (!modal) return;
+        if (modal.classList) modal.classList.add("hidden");
+        modal.style.display = "none";
+      }
+
+      var scope = (function(modal, clickedBtn) {
+        var norm = function(s) { return String(s || "").toLowerCase().trim(); };
+        var classify = function(raw) {
+          var t = norm(raw);
+          if (!t) return "";
+          if (t === "all" || t === "todos" || t === "2" || t.indexOf("todos") !== -1 || t.indexOf("all") !== -1) return "all";
+          if (t === "current" || t === "actual" || t === "1" || t.indexOf("actual") !== -1 || t.indexOf("registro") !== -1) return "current";
+          return "";
+        };
+        if (clickedBtn) {
+          var cBtn = classify(clickedBtn.getAttribute("data-scope") || clickedBtn.getAttribute("data-print-scope") || clickedBtn.value || clickedBtn.innerText || clickedBtn.textContent);
+          if (cBtn) return cBtn;
+        }
+        if (modal && modal.querySelector) {
+          var checked = modal.querySelector('input[name="printScope"]:checked, input[type="radio"]:checked, select[name="printScope"], select');
+          if (checked) {
+            var lbl = checked.closest ? checked.closest("label") : null;
+            var cInput = classify(checked.value) || classify(lbl ? (lbl.innerText || lbl.textContent) : "");
+            if (cInput) return cInput;
+          }
+          var activeBtn = modal.querySelector('[data-scope].active, [data-print-scope].active, .selected[data-scope], .selected[data-print-scope], [aria-pressed="true"]');
+          if (activeBtn) {
+            var cAct = classify(activeBtn.getAttribute("data-scope") || activeBtn.getAttribute("data-print-scope") || activeBtn.value || activeBtn.innerText || activeBtn.textContent);
+            if (cAct) return cAct;
+          }
+        }
+        var ans = window.prompt("¿Qué deseas imprimir?\n1 = Registro actual / filtrado\n2 = Todos los conteos", "2");
+        if (ans === null) return "cancel";
+        var cAns = classify(ans);
+        return cAns || "current";
+      })(printModal, typeof btn !== "undefined" ? btn : null);
+      if (scope === "cancel") return;
+      if (printModal && printModalVisible) {
+        (typeof hideModal === 'function' ? hideModal(printModal) : window.__inventaPrintFallbacks.hideModal(printModal));
+      }
+
+      async function fetchAllCounts() {
+        if (typeof apiFetch === "function") {
+          try {
+            const res = await apiFetch("/counts");
+            if (Array.isArray(res)) return res;
+            if (res && Array.isArray(res.counts)) return res.counts;
+            if (res && Array.isArray(res.rows)) return res.rows;
+            if (res && Array.isArray(res.data)) return res.data;
+          } catch (_) {}
+        }
+        if (Array.isArray(window.allCountsForCalc)) return window.allCountsForCalc;
+        if (typeof allCountsForCalc !== "undefined" && Array.isArray(allCountsForCalc)) return allCountsForCalc;
+        return [];
+      }
+      if (typeof getSelectedScope !== "function") {
+      }
+      if (typeof hideModal !== "function") {
+      }
+      if (typeof getDomRows !== "function") {
+      }
+      if (typeof pickCode !== "function") {
+      }
+      if (typeof getActiveFilterCode !== "function") {
+      }
+      if (typeof openPrintWindow !== "function") {
+      }
+
+      if (typeof fetchAllCounts !== "function") {
+        window.__fallbackFetchAllCounts = async function() {
+          if (typeof apiFetch === "function") {
+            try {
+              const res = await apiFetch("/counts");
+              if (Array.isArray(res)) return res;
+              if (res && Array.isArray(res.counts)) return res.counts;
+              if (res && Array.isArray(res.rows)) return res.rows;
+              if (res && Array.isArray(res.data)) return res.data;
+            } catch (_) {}
+          }
+          if (Array.isArray(window.allCountsForCalc)) return window.allCountsForCalc;
+          if (typeof allCountsForCalc !== "undefined" && Array.isArray(allCountsForCalc)) return allCountsForCalc;
+          return [];
+        };
+      }
+            window.__inventaPrintFallbacks = window.__inventaPrintFallbacks || {
+        hideModal: function(modal) {
+          if (!modal) return;
+          if (modal.classList) modal.classList.add("hidden");
+          modal.style.display = "none";
+        },
+        getDomRows: function() {
+          var rows = [];
+          document.querySelectorAll("table tbody tr").forEach(function(tr) {
+            var cells = Array.from(tr.querySelectorAll("td")).map(function(td) { return td.textContent.trim(); });
+            if (cells.length) rows.push({ _cells: cells });
+          });
+          return rows;
+        },
+        pickCode: function(r) {
+          if (!r) return "";
+          return String(r.code || r.product_code || r.codigo || (Array.isArray(r._cells) ? (r._cells[2] || "") : ""));
+        },
+        getActiveFilterCode: function() {
+          var fCode = document.getElementById("fCode");
+          if (fCode && fCode.value && fCode.value.trim()) return fCode.value.trim();
+          var search = document.getElementById("filterSearch") || document.querySelector('input[placeholder*="Buscar"]');
+          return search && search.value ? search.value.trim() : "";
+        },
+        openPrintWindow: function(title, list) {
+          var preview = document.getElementById("printPreviewArea");
+          if (!preview) {
+            preview = document.createElement("div");
+            preview.id = "printPreviewArea";
+            document.body.appendChild(preview);
+          }
+          var esc = function(v) {
+            return String(v ?? "").replace(/[&<>"']/g, function(c) {
+              if (c === "&") return "&amp;";
+              if (c === "<") return "&lt;";
+              if (c === ">") return "&gt;";
+              if (c === String.fromCharCode(34)) return "&quot;";
+              return "&#39;";
+            });
+          };
+          var pickNum = function(obj, keys, defVal) {
+            if (!obj) return defVal;
+            for (var i = 0; i < keys.length; i++) {
+              var v = obj[keys[i]];
+              if (v !== undefined && v !== null && v !== "") {
+                var n = Number(v);
+                if (Number.isFinite(n)) return n;
+              }
+            }
+            return defVal;
+          };
+          var pickStr = function(obj, keys, defVal) {
+            if (!obj) return defVal;
+            for (var i = 0; i < keys.length; i++) {
+              var v = obj[keys[i]];
+              if (v !== undefined && v !== null && String(v).trim() !== "") {
+                return String(v).trim();
+              }
+            }
+            return defVal;
+          };
+          var rawArr = Array.isArray(list) ? list : [];
+          var accByCode = new Map();
+          var normCode = function(c) { return String(c || "").trim().toLowerCase().replace(/\s+/g, ""); };
+
+          var rows = rawArr.map(function(r, idx) {
+            if (r && Array.isArray(r._cells)) {
+              return { _cells: r._cells };
+            }
+            var code = pickStr(r, ["Codigo", "codigo", "code", "product_code", "sku"], "");
+            var desc = pickStr(r, ["Producto", "producto", "description", "descripcion", "product_name", "name"], "");
+            var prod = (code && desc && desc.indexOf(code) === -1) ? (code + " - " + desc) : (desc || code || "-");
+            var fecha = pickStr(r, ["Fecha", "fecha", "counted_at", "created_at", "updated_at", "timestamp", "date"], "-");
+            if (fecha !== "-") {
+              fecha = fecha.replace("T", " ").replace(/\.\d+Z?$/, "").replace("Z", "");
+            }
+            var usuario = pickStr(r, ["Usuario", "usuario", "counted_by_name", "counted_by_username", "username", "user_name", "user"], "-");
+            var unidad = pickStr(r, ["Unidad", "unidad", "unit", "uom", "unit_measure"], "U");
+            var bodega = pickStr(r, [
+              "Bodega", "bodega", "warehouse", "warehouse_name", "bodega_nombre",
+              "fWarehouse", "almacen", "store"
+            ], (document.getElementById("fWarehouse") && document.getElementById("fWarehouse").value) ? document.getElementById("fWarehouse").value.trim() : "-");
+            var loc = pickStr(r, ["Locacion", "locacion", "location", "ubicacion"], "-");
+            var sys = pickNum(r, ["Sistema", "sistema", "system_stock", "stock_system", "expected_stock"], 0);
+            var phys = pickNum(r, ["Existencia_Fisica", "existencia_fisica", "physical_stock", "counted_qty", "qty", "cantidad"], 0);
+            var cost = pickNum(r, ["Costo_Unitario", "costo_unitario", "unit_cost", "cost", "price"], 0);
+
+            var k = normCode(code) || ("__row_" + idx);
+            var prevAcc = accByCode.get(k) || 0;
+            var acc = pickNum(r, ["Acumulado", "acumulado"], prevAcc + phys);
+            accByCode.set(k, acc);
+
+            var porContar = (r && (r.Por_Contar !== undefined || r.por_contar !== undefined))
+              ? pickNum(r, ["Por_Contar", "por_contar"], acc - sys)
+              : (acc - sys);
+            var rawVal = porContar * cost;
+            var valLinea = (!Number.isFinite(rawVal) || Object.is(rawVal, -0) || Math.abs(rawVal) === 0) ? 0 : Number(rawVal.toFixed(4));
+
+            return {
+              Fecha: fecha,
+              Usuario: usuario,
+              Codigo: code || "-",
+              Producto: prod,
+              Unidad: unidad,
+              Bodega: bodega,
+              Locacion: loc,
+              Sistema: sys,
+              Existencia_Fisica: phys,
+              Acumulado: acc,
+              Por_Contar: porContar,
+              Costo_Unitario: cost,
+              Valor_Linea: valLinea
+            };
+          });
+
+          var bodyHtml = rows.map(function(r) {
+            if (r && Array.isArray(r._cells)) {
+              return "<tr>" + r._cells.map(function(c) { return "<td>" + esc(c) + "</td>"; }).join("") + "</tr>";
+            }
+            var pc = Number(r.Por_Contar) || 0;
+            var pcTxt = pc > 0 ? ("+" + pc) : String(pc);
+            return "<tr>" +
+              "<td>" + esc(r.Fecha) + "</td>" +
+              "<td>" + esc(r.Usuario) + "</td>" +
+              "<td>" + esc(r.Codigo) + "</td>" +
+              "<td>" + esc(r.Producto) + "</td>" +
+              "<td>" + esc(r.Unidad) + "</td>" +
+              "<td>" + esc(r.Bodega) + "</td>" +
+              "<td>" + esc(r.Locacion) + "</td>" +
+              "<td>" + esc(r.Sistema) + "</td>" +
+              "<td>" + esc(r.Existencia_Fisica) + "</td>" +
+              "<td>" + esc(r.Acumulado) + "</td>" +
+              "<td>" + esc(pcTxt) + "</td>" +
+              "<td>" + esc(r.Costo_Unitario) + "</td>" +
+              "<td>" + esc(r.Valor_Linea) + "</td>" +
+              "</tr>";
+          }).join("");
+
+          preview.innerHTML =
+            "<div style=\"padding:12px;font-family:Arial,sans-serif;font-size:11px;\">" +
+              "<h2 style=\"margin:0 0 4px;font-size:15px;\">Reporte de Conteos - InventaPro Live</h2>" +
+              "<div style=\"margin-bottom:8px;color:#334155;\">Alcance: <strong>" + esc(title) + "</strong> | Registros: <strong>" + rows.length + "</strong></div>" +
+              "<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\" style=\"width:100%;border-collapse:collapse;\">" +
+                "<thead><tr>" +
+                  "<th>Fecha</th><th>Usuario</th><th>Código</th><th>Producto</th><th>Unidad</th>" +
+                  "<th>Bodega</th><th>Locación</th><th>Sistema</th><th>Exist. Física</th><th>Acumulado</th>" +
+                  "<th>Por Contar</th><th>Costo Unit.</th><th>Valor Línea</th>" +
+                "</tr></thead>" +
+                "<tbody>" + (bodyHtml || '<tr><td colspan="13">Sin registros.</td></tr>') + "</tbody>" +
+              "</table>" +
+            "</div>";
+          window.print();
+        }
+      };
+
+      var apiRows = await (typeof fetchAllCounts === "function" ? fetchAllCounts() : window.__fallbackFetchAllCounts());
+      var baseRows = (Array.isArray(apiRows) && apiRows.length) ? apiRows : (typeof getDomRows === 'function' ? getDomRows() : window.__inventaPrintFallbacks.getDomRows());
+
+      if (scope === "all") {
+        (typeof openPrintWindow === 'function' ? openPrintWindow : window.__inventaPrintFallbacks.openPrintWindow)("Todos los conteos (sin filtros)", baseRows);
+      } else {
+        var code = (typeof getActiveFilterCode === 'function' ? getActiveFilterCode() : window.__inventaPrintFallbacks.getActiveFilterCode());
+        var filtered = baseRows;
+        if (code) {
+          var needle = code.toLowerCase();
+          var matched = baseRows.filter(function(r) {
+            var c = (typeof pickCode === 'function' ? pickCode(r) : window.__inventaPrintFallbacks.pickCode(r)).toLowerCase();
+            return c === needle || c.indexOf(needle) !== -1;
+          });
+          if (matched.length) filtered = matched;
+        }
+        (typeof openPrintWindow === 'function' ? openPrintWindow : window.__inventaPrintFallbacks.openPrintWindow)(code ? "Código filtrado: " + code : "Registro actual / filtrado", filtered);
+      }
+    } finally {
+      setTimeout(function() { isPrinting = false; }, 350);
+    }
+  }, true);
+</script>
+  <div id="printPreviewArea"></div>
+<script>
+
+    (function attachCatalogTemplateHandler() {
+      if (window.__inventaTemplateBound) return;
+      window.__inventaTemplateBound = true;
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest ? e.target.closest("#btnDownloadTemplate") : null;
+        if (!btn) return;
+        e.preventDefault();
+        try {
+          const sampleRows = [
+            {
+              codigo: "101.0101.00",
+              descripcion: "PRODUCTO EJEMPLO",
+              unidad: "U",
+              bodega: "BODEGA CENTRAL",
+              locacion: "A-01",
+              existencia_sistema: 10,
+              costo_unitario: 25.5
+            }
+          ];
+          const filenameBase = "plantilla_catalogo_inventapro";
+          if (typeof XLSX !== "undefined" && XLSX.utils && XLSX.writeFile) {
+            const ws = XLSX.utils.json_to_sheet(sampleRows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Catalogo");
+            XLSX.writeFile(wb, `${filenameBase}.xlsx`);
+          } else if (typeof downloadCsvFallback === "function") {
+            downloadCsvFallback(sampleRows, filenameBase);
+          } else {
+            const headers = Object.keys(sampleRows[0]);
+            const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+            const lines = [
+              headers.map(escCsv).join(","),
+              ...sampleRows.map((row) => headers.map((h) => escCsv(row[h])).join(","))
+            ];
+            const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `${filenameBase}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+          }
+          if (typeof showToast === "function") showToast("Plantilla de catálogo descargada.", "success");
+        } catch (err) {
+          console.error(err);
+          if (typeof showToast === "function") showToast("No se pudo generar la plantilla de catálogo.", "error");
+        }
+      });
+    })();
+
+
+      window.__inventaValidateCode = async function(rawCode) {
+        var code = String(rawCode || "").trim();
+        if (!code) return true;
+        var norm = function(s) { return String(s || "").trim().toLowerCase(); };
+        var target = norm(code);
+
+        var extractCodes = function(arr) {
+          var set = new Set();
+          if (!Array.isArray(arr)) return set;
+          arr.forEach(function(item) {
+            if (!item || typeof item !== "object") return;
+            [item.code, item.product_code, item.codigo, item.sku].forEach(function(val) {
+              if (val !== undefined && val !== null && String(val).trim() !== "") {
+                set.add(norm(val));
+              }
+            });
+          });
+          return set;
+        };
+
+        var localCollections = [
+          window.products, window.allProducts, window.catalog, window.items,
+          window.counts, window.allCounts, window.allCountsForCalc
+        ];
+        for (var i = 0; i < localCollections.length; i++) {
+          if (extractCodes(localCollections[i]).has(target)) return true;
+        }
+
+        if (typeof loadCatalog === "function") {
+          try {
+            var catRes = await loadCatalog();
+            if (Array.isArray(catRes) && extractCodes(catRes).has(target)) return true;
+          } catch (_) {}
+        }
+
+        if (typeof apiFetch === "function") {
+          var endpoints = ["/products", "/items", "/counts"];
+          for (var e = 0; e < endpoints.length; e++) {
+            try {
+              var res = await apiFetch(endpoints[e]);
+              var list = Array.isArray(res)
+                ? res
+                : (res && (res.products || res.items || res.counts || res.data || res.rows));
+              if (Array.isArray(list) && list.length > 0) {
+                if (extractCodes(list).has(target)) return true;
+              }
+            } catch (_) {}
+          }
+        }
+        return false;
+      };
+
+      window.__inventaNotifyMissingCode = function(code, inputEl) {
+        var text = 'El código "' + code + '" no existe en la BD.';
+        if (typeof showToast === "function") {
+          showToast(text, "error");
+        } else if (typeof notify === "function") {
+          notify(text, "error");
+        } else {
+          alert(text);
+        }
+        if (inputEl && typeof inputEl.focus === "function") {
+          inputEl.focus();
+          if (typeof inputEl.select === "function") inputEl.select();
+        }
+      };
+
+      document.addEventListener("submit", async function(ev) {
+        var form = ev.target;
+        if (!form || !form.querySelector) return;
+        var codeInput = form.querySelector(
+          'input[name*="code" i], input[name*="codigo" i], input[id*="code" i], input[id*="codigo" i]'
+        );
+        if (!codeInput) return;
+        var codeVal = String(codeInput.value || "").trim();
+        if (!codeVal) return;
+
+        var looksLikeCountForm = /conteo|count|captura|fisic|bodega|locacion/i.test(
+          (form.id || "") + " " + (form.className || "") + " " + (form.innerText || "")
+        );
+        if (!looksLikeCountForm) return;
+
+        if (form.dataset.codeChecked === codeVal) {
+          delete form.dataset.codeChecked;
+          return;
+        }
+
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+
+        var exists = true;
+        try {
+          if (typeof window.__inventaValidateCode === "function") {
+            exists = await window.__inventaValidateCode(codeVal);
+          }
+        } catch (_) { exists = true; }
+        if (!exists && !$('fDescription')?.value?.trim()) {
+          window.__inventaNotifyMissingCode(codeVal, codeInput);
+          return;
+        }
+        form.dataset.codeChecked = codeVal;
+        if (typeof form.requestSubmit === "function") {
+          form.requestSubmit();
+        } else {
+          form.submit();
+        }
+      }, true);
+
+      (function() {
+        if (window.__inventaCodeFetchHooked || typeof window.fetch !== "function") return;
+        window.__inventaCodeFetchHooked = true;
+        var baseFetch = window.fetch;
+        window.fetch = async function(input, init) {
+          init = init || {};
+          var url = typeof input === "string" ? input : (input && input.url ? input.url : "");
+          var method = String(init.method || "GET").toUpperCase();
+          if (url.indexOf("/counts") !== -1 && (method === "POST" || method === "PUT" || method === "PATCH") && typeof init.body === "string") {
+            try {
+              var bodyObj = JSON.parse(init.body);
+              var codeVal = String((bodyObj && (bodyObj.code || bodyObj.product_code || bodyObj.codigo || bodyObj.sku)) || "").trim();
+              if (codeVal) {
+                // Validacion delegada al backend PostgreSQL y al formulario principal
+              }
+            } catch (_) {}
+          }
+          return baseFetch.call(this, input, init);
+        };
+      })();
+
+</script>
+<script>setTimeout(()=>window.__inventaApplyRecountsToDom&&window.__inventaApplyRecountsToDom(),400);
+
+
+</script>
+
+<script>
+// === TIPO_CONTEO_HOOK ===
+(function() {
+  const origFetch = window.fetch.bind(window);
+  function normTipo(val) {
+    const s = String(val || "").trim().toLowerCase();
+    if (s.startsWith("recuent") || s.startsWith("recont")) return "Recuento";
+    if (s.startsWith("cont")) return "Conteo";
+    return "";
+  }
+  function getSelectedTipo() {
+    const el =
+      document.getElementById("countType") ||
+      document.getElementById("fCountType") ||
+      document.querySelector('select[id*="countType" i], select[name*="count_type" i], select[name*="tipo_conteo" i], select[id*="tipo" i]');
+    if (!el) return "Conteo";
+    const byVal = normTipo(el.value);
+    if (byVal) return byVal;
+    const optText = el.options && el.selectedIndex >= 0 ? el.options[el.selectedIndex].text : "";
+    return normTipo(optText) || "Conteo";
+  }
+  window.fetch = async function(input, init) {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    const method = (init && init.method) ? String(init.method).toUpperCase() : "GET";
+    if (url.includes("/counts") && ["POST", "PUT", "PATCH"].includes(method) && init && typeof init.body === "string") {
+      let parsed = null;
+      try { parsed = JSON.parse(init.body); } catch (_) {}
+      const tipo = normTipo((parsed && (parsed.count_type || parsed.tipo_conteo)) || getSelectedTipo()) || "Conteo";
+      if (parsed) {
+        parsed.count_type = tipo;
+        parsed.tipo_conteo = tipo;
+        init = Object.assign({}, init, { body: JSON.stringify(parsed) });
+      }
+    }
+    return origFetch(input, init);
+  };
+})();
+// === FIN_TIPO_CONTEO_HOOK ===
+</script>
+
+</body></html>
