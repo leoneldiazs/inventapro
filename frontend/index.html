@@ -2265,18 +2265,26 @@ document.addEventListener("DOMContentLoaded", function () {
     if (hint) hint.textContent = "Iniciando camara...";
     try {
       html5QrCode = new Html5Qrcode("qr-reader");
-      await html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 260, height: 140 } }, async function (txt) {
-        const inp = document.getElementById("fCode");
-        if (inp) { inp.value = String(txt || "").trim(); inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); }
-        if (typeof stopScanner === "function") await stopScanner();
-        b.textContent = "Escanear Codigo";
-      }, function () {});
+      let handledCode = false;
       if (typeof scannerRunning !== "undefined") scannerRunning = true;
       if (hint) hint.textContent = "Apunta al codigo.";
       b.textContent = "Detener escaner";
+      await html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 260, height: 140 } }, async function (txt) {
+        if (handledCode) return;
+        handledCode = true;
+        const inp = document.getElementById("fCode");
+        if (inp) { inp.value = String(txt || "").trim(); inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); }
+        try { if (typeof stopScanner === "function") await stopScanner(); } catch (_) {}
+        if (typeof scannerRunning !== "undefined") scannerRunning = false;
+        if (box) box.classList.add("hidden");
+        b.textContent = "Escanear Codigo";
+      }, function () {});
     } catch (e) {
       if (typeof scannerRunning !== "undefined") scannerRunning = false;
+      html5QrCode = null;
+      if (box) box.classList.add("hidden");
       if (hint) hint.textContent = "Error: " + ((e && e.message) || e);
+      b.textContent = "Escanear Codigo";
     }
   });
 });
