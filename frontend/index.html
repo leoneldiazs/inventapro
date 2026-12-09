@@ -507,6 +507,8 @@ async function stopScanner() {
       }
       var readerEl = document.getElementById("reader") || document.getElementById("qr-reader");
       if (readerEl) readerEl.classList.add("hidden");
+      const scannerBox=document.getElementById("scannerContainer");
+      if(scannerBox)scannerBox.classList.add("hidden");
     }
 
     function clearSession() {
@@ -2242,6 +2244,41 @@ async function stopScanner() {
   };
 })();
 // === FIN_TIPO_CONTEO_HOOK ===
+document.addEventListener("DOMContentLoaded", function () {
+  const b = document.getElementById("btnToggleScanner");
+  if (!b || b.dataset.bound) return;
+  b.dataset.bound = "1";
+  b.addEventListener("click", async function () {
+    const box = document.getElementById("scannerContainer");
+    const hint = document.getElementById("scannerHint");
+    if (typeof scannerRunning !== "undefined" && scannerRunning) {
+      if (typeof stopScanner === "function") await stopScanner();
+      b.textContent = "Escanear Codigo";
+      return;
+    }
+    if (!window.Html5Qrcode) {
+      if (hint) hint.textContent = "No cargo html5-qrcode.";
+      return;
+    }
+    if (box) box.classList.remove("hidden");
+    if (hint) hint.textContent = "Iniciando camara...";
+    try {
+      if (typeof html5QrCode === "undefined" || !html5QrCode) html5QrCode = new Html5Qrcode("qr-reader");
+      await html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 260, height: 140 } }, async function (txt) {
+        const inp = document.getElementById("fCode");
+        if (inp) { inp.value = String(txt || "").trim(); inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); }
+        if (typeof stopScanner === "function") await stopScanner();
+        b.textContent = "Escanear Codigo";
+      }, function () {});
+      if (typeof scannerRunning !== "undefined") scannerRunning = true;
+      if (hint) hint.textContent = "Apunta al codigo.";
+      b.textContent = "Detener escaner";
+    } catch (e) {
+      if (typeof scannerRunning !== "undefined") scannerRunning = false;
+      if (hint) hint.textContent = "Error: " + ((e && e.message) || e);
+    }
+  });
+});
 </script>
 
 </body></html>
