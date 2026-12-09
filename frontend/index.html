@@ -500,8 +500,9 @@ async function stopScanner() {
             await html5QrCode.stop();
           }
           try { await html5QrCode.clear(); } catch (_) {}
+          html5QrCode = null;
         }
-      } catch (_) {}
+      } catch (_) { html5QrCode = null; }
       if (typeof scannerRunning !== "undefined") {
         scannerRunning = false;
       }
@@ -2263,7 +2264,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (box) box.classList.remove("hidden");
     if (hint) hint.textContent = "Iniciando camara...";
     try {
-      if (typeof html5QrCode === "undefined" || !html5QrCode) html5QrCode = new Html5Qrcode("qr-reader");
+      html5QrCode = new Html5Qrcode("qr-reader");
       await html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 260, height: 140 } }, async function (txt) {
         const inp = document.getElementById("fCode");
         if (inp) { inp.value = String(txt || "").trim(); inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); }
