@@ -1,18 +1,7 @@
 server {
-    listen 80;
-    listen [::]:80;
-    server_name _;
-
+    server_name invpro.nixerp.com;
     root /var/www/inventapro;
     index index.html;
-
-    client_max_body_size 15M;
-
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header Permissions-Policy "camera=(self)" always;
-
-    include snippets/adminer-web.conf;
     location /api/ {
         proxy_pass http://127.0.0.1:4000/api/;
         proxy_http_version 1.1;
@@ -21,12 +10,29 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
-
     location / {
         try_files $uri $uri/ /index.html;
     }
-
     location = /index.html {
-        add_header Cache-Control "no-store, no-cache, must-revalidate";
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
     }
+
+    listen 443 ssl; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/invpro.nixerp.com/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/invpro.nixerp.com/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+
+}
+server {
+    if ($host = invpro.nixerp.com) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    listen 80;
+    server_name invpro.nixerp.com;
+    return 404; # managed by Certbot
+
+
 }
